@@ -51,6 +51,7 @@ services:
       DATABASE_URL: postgresql://pipeline:pipeline@postgres:5432/pipeline
       STREAM_KEY: telemetry:stream
       DLQ_KEY: telemetry:dlq
+      ALERTS_CHANNEL: alerts:live
       GROUP_NAME: anomaly-workers
       CONSUMER_NAME: worker-1
       CLAIM_IDLE_MS: "3000"
@@ -71,6 +72,7 @@ services:
       DATABASE_URL: postgresql://pipeline:pipeline@postgres:5432/pipeline
       STREAM_KEY: telemetry:stream
       DLQ_KEY: telemetry:dlq
+      ALERTS_CHANNEL: alerts:live
       GROUP_NAME: anomaly-workers
       CONSUMER_NAME: worker-2
       CLAIM_IDLE_MS: "3000"
@@ -81,6 +83,15 @@ services:
       postgres:
         condition: service_healthy
     restart: unless-stopped
+
+  generator:
+    build:
+      context: .
+      dockerfile: generator/Dockerfile
+    profiles:
+      - load
+    depends_on:
+      - ingestion
 
 volumes:
   pgdata:
