@@ -42,5 +42,45 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  worker-1:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql://pipeline:pipeline@postgres:5432/pipeline
+      STREAM_KEY: telemetry:stream
+      DLQ_KEY: telemetry:dlq
+      GROUP_NAME: anomaly-workers
+      CONSUMER_NAME: worker-1
+      CLAIM_IDLE_MS: "3000"
+      MAX_RETRIES: "3"
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker-2:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql://pipeline:pipeline@postgres:5432/pipeline
+      STREAM_KEY: telemetry:stream
+      DLQ_KEY: telemetry:dlq
+      GROUP_NAME: anomaly-workers
+      CONSUMER_NAME: worker-2
+      CLAIM_IDLE_MS: "3000"
+      MAX_RETRIES: "3"
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   pgdata:
