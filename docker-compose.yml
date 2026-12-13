@@ -35,10 +35,16 @@ services:
       - "8000:8000"
     environment:
       REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql://pipeline:pipeline@postgres:5432/pipeline
       STREAM_KEY: telemetry:stream
+      DLQ_KEY: telemetry:dlq
+      ALERTS_CHANNEL: alerts:live
+      GROUP_NAME: anomaly-workers
       STREAM_MAXLEN: "100000"
     depends_on:
       redis:
+        condition: service_healthy
+      postgres:
         condition: service_healthy
     restart: unless-stopped
 
@@ -82,6 +88,16 @@ services:
         condition: service_healthy
       postgres:
         condition: service_healthy
+    restart: unless-stopped
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: dashboard/Dockerfile
+    ports:
+      - "3000:80"
+    depends_on:
+      - ingestion
     restart: unless-stopped
 
   generator:
