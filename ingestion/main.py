@@ -6,8 +6,9 @@ from contextlib import asynccontextmanager
 
 import asyncpg
 import redis.asyncio as aioredis
-from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, generate_latest
 from redis.exceptions import ResponseError
 
 from shared.schemas import EventBatch, TelemetryEvent
@@ -19,6 +20,13 @@ DLQ_KEY = os.getenv("DLQ_KEY", "telemetry:dlq")
 ALERTS_CHANNEL = os.getenv("ALERTS_CHANNEL", "alerts:live")
 GROUP_NAME = os.getenv("GROUP_NAME", "anomaly-workers")
 STREAM_MAXLEN = int(os.getenv("STREAM_MAXLEN", "100000"))
+
+EVENTS_INGESTED = Counter("pipeline_events_ingested_total", "Total events accepted by ingestion API")
+EVENTS_STORED = Gauge("pipeline_events_stored_total", "Total idempotent events persisted in PostgreSQL")
+ANOMALIES_TOTAL = Gauge("pipeline_anomalies_total", "Total anomalies persisted in PostgreSQL")
+STREAM_LENGTH = Gauge("pipeline_stream_length", "Current length of Redis telemetry stream")
+CONSUMER_LAG_PEL = Gauge("pipeline_consumer_lag_pel", "Unacknowledged pending messages in consumer group PEL")
+DLQ_LENGTH = Gauge("pipeline_dlq_length", "Current message count in dead-letter queue")
 
 redis_client: aioredis.Redis | None = None
 db_pool: asyncpg.Pool | None = None
@@ -69,6 +77,7 @@ async def ingest_event(event: TelemetryEvent):
         maxlen=STREAM_MAXLEN,
         approximate=True,
     )
+    EVENTS_INGESTED.inc()
     return {"accepted": 1, "event_id": event.event_id, "stream_id": stream_id}
 
 
@@ -87,6 +96,7 @@ async def ingest_batch(batch: EventBatch):
                 approximate=True,
             )
         stream_ids = await pipe.execute()
+    EVENTS_INGESTED.inc(len(stream_ids))
     return {"accepted": len(stream_ids), "first_id": stream_ids[0], "last_id": stream_ids[-1]}
 
 
@@ -136,6 +146,17 @@ async def get_summary():
         "dlq_len": int(dlq_len),
         "consumers": consumers,
     }
+
+
+@app.get("/metrics")
+async def prometheus_metrics():
+    summary = await get_summary()
+    EVENTS_STORED.set(summary["total_events"])
+    ANOMALIES_TOTAL.set(summary["total_anomalies"])
+    STREAM_LENGTH.set(summary["stream_len"])
+    CONSUMER_LAG_PEL.set(summary["pending_pel"])
+    DLQ_LENGTH.set(summary["dlq_len"])
+    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
 @app.get("/api/timeseries")
